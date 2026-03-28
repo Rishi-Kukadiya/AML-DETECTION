@@ -1,0 +1,14 @@
+{
+  "name": "aml-parser",
+  "version": "1.0.0",
+  "description": "IBM AMLworld dataset parser - merges transactions with laundering labels",
+  "main": "parser.js",
+  "scripts": {
+    "parse": "node parser.js",
+    "start": "node parser.js"
+  },
+  "dependencies": {
+    "csv-parse": "^5.5.3",
+    "fs-extra": "^11.2.0"
+  }
+}
