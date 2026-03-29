@@ -275,4 +275,189 @@ public:
         cout <<   "  MEDIUM risk SCCs : " << setw(6) << medCount  << "                    \n";
         cout <<   "  LOW    risk SCCs : " << setw(6) << lowCount  << "                    \n";
     }
+
+    // ── JSON export for React dashboard ──────────────────────────────
+    void exportToJSON(
+        const vector<SCCRiskResult>& results,
+        const vector<Edge>& edges,
+        const vector<int>& nodeLabels,
+        int totalNodes,
+        int totalEdgesCount,
+        int totalSCCsCount,
+        double algorithmTimeMs,
+        int sizeDistribution[4]   // size1, size2to3, size4to7, size8plus
+    ) {
+        // Compute confusion matrix
+        unordered_set<int> flaggedNodes;
+        for (const auto& r : results) {
+            if (r.riskLabel == "HIGH") {
+                for (int node : r.nodes) flaggedNodes.insert(node);
+            }
+        }
+        int TP=0,FP=0,FN=0,TN=0;
+        for (int i=0;i<totalNodes;i++){
+            bool predicted = flaggedNodes.count(i) > 0;
+            bool actual    = nodeLabels[i] == 1;
+            if( predicted &&  actual) TP++;
+            if( predicted && !actual) FP++;
+            if(!predicted &&  actual) FN++;
+            if(!predicted && !actual) TN++;
+        }
+
+        // Risk distribution
+        int highCount=0, medCount=0, lowCount2=0;
+        for (const auto& r : results) {
+            if      (r.riskLabel=="HIGH")   highCount++;
+            else if (r.riskLabel=="MEDIUM") medCount++;
+            else                            lowCount2++;
+        }
+
+        // Ground truth
+        int groundTruth = 0;
+        for (int l : nodeLabels) if (l==1) groundTruth++;
+
+        // Sort results by score descending
+        vector<SCCRiskResult> sorted = results;
+        sort(sorted.begin(), sorted.end(), [](const SCCRiskResult& a, const SCCRiskResult& b){
+            return a.totalScore > b.totalScore;
+        });
+
+        // Take top 15 non-LOW SCCs
+        vector<SCCRiskResult> topSCCs;
+        for (const auto& r : sorted) {
+            if (r.riskLabel == "LOW") break;
+            topSCCs.push_back(r);
+            if ((int)topSCCs.size() >= 15) break;
+        }
+
+        // Build edges-per-SCC for network data
+        // For each top SCC, find internal edges
+        unordered_map<int, int> nodeToSCC;
+        for (int i = 0; i < (int)topSCCs.size(); i++) {
+            for (int node : topSCCs[i].nodes) {
+                nodeToSCC[node] = i;
+            }
+        }
+
+        // Write JSON
+        ofstream out("./aml-dashboard/public/dashboard_data.json");
+        if (!out.is_open()) {
+            // Try creating directory
+            ofstream out2("./dashboard_data.json");
+            if (!out2.is_open()) {
+                cerr << "Could not write JSON file!\n";
+                return;
+            }
+            out2.close();
+            out.open("./dashboard_data.json");
+        }
+
+        out << "{\n";
+        out << "  \"totalNodes\": " << totalNodes << ",\n";
+        out << "  \"totalEdges\": " << totalEdgesCount << ",\n";
+        out << "  \"totalSCCs\": " << totalSCCsCount << ",\n";
+        out << "  \"algorithmTime\": " << fixed << setprecision(2) << algorithmTimeMs << ",\n";
+        out << "  \"groundTruthLaundering\": " << groundTruth << ",\n";
+
+        out << "  \"confusion\": {\n";
+        out << "    \"TP\": " << TP << ", \"FP\": " << FP << ",\n";
+        out << "    \"FN\": " << FN << ", \"TN\": " << TN << "\n  },\n";
+
+        out << "  \"riskDistribution\": {\n";
+        out << "    \"high\": " << highCount << ", \"medium\": " << medCount << ", \"low\": " << lowCount2 << "\n  },\n";
+
+        out << "  \"sizeDistribution\": {\n";
+        out << "    \"size1\": " << sizeDistribution[0] << ", \"size2to3\": " << sizeDistribution[1];
+        out << ", \"size4to7\": " << sizeDistribution[2] << ", \"size8plus\": " << sizeDistribution[3] << "\n  },\n";
+
+        // Precision, recall, etc
+        double precision = (TP+FP>0) ? (double)TP/(TP+FP) : 0.0;
+        double recall    = (TP+FN>0) ? (double)TP/(TP+FN) : 0.0;
+        double f1        = (precision+recall>0) ? 2.0*precision*recall/(precision+recall) : 0.0;
+        double accuracy  = (double)(TP+TN)/totalNodes;
+        out << fixed << setprecision(4);
+        out << "  \"metrics\": {\n";
+        out << "    \"precision\": " << precision << ", \"recall\": " << recall;
+        out << ", \"f1\": " << f1 << ", \"accuracy\": " << accuracy << "\n  },\n";
+
+        // Top SCCs
+        out << "  \"topSCCs\": [\n";
+        for (int i = 0; i < (int)topSCCs.size(); i++) {
+            const auto& r = topSCCs[i];
+            out << "    {\n";
+            out << "      \"sccId\": " << r.sccId << ",\n";
+            out << "      \"size\": " << r.size << ",\n";
+            out << "      \"risk\": \"" << r.riskLabel << "\",\n";
+            out << "      \"score\": " << r.totalScore << ",\n";
+            out << fixed << setprecision(2);
+            out << "      \"totalAmount\": " << r.totalAmount << ",\n";
+            out << "      \"structuring\": " << r.structuringCount << ",\n";
+            out << "      \"banksCount\": " << r.banks.size() << ",\n";
+            out << "      \"truePositives\": " << r.truePositiveNodes << ",\n";
+            out << "      \"falsePositives\": " << r.falsePositiveNodes << ",\n";
+            out << "      \"s1\": " << r.r1_sizeScore << ", \"s2\": " << r.r2_currencyScore;
+            out << ", \"s3\": " << r.r3_structuringScore << ", \"s4\": " << r.r4_crossBankScore;
+            out << ", \"s5\": " << r.r5_amountScore << ",\n";
+
+            // Currencies array
+            out << "      \"currencies\": [";
+            int ci = 0;
+            for (const auto& c : r.currencies) {
+                if (ci > 0) out << ", ";
+                out << "\"" << c << "\"";
+                ci++;
+            }
+            out << "],\n";
+
+            // Node IDs array (limited to first 50 for network view)
+            out << "      \"nodes\": [";
+            int limit = min((int)r.nodes.size(), 50);
+            for (int j = 0; j < limit; j++) {
+                if (j > 0) out << ", ";
+                out << r.nodes[j];
+            }
+            out << "]\n";
+
+            out << "    }" << (i < (int)topSCCs.size()-1 ? "," : "") << "\n";
+        }
+        out << "  ],\n";
+
+        // Network edges (internal edges for top SCCs, limited)
+        out << "  \"networkEdges\": [\n";
+        int edgeCount = 0;
+        for (const auto& e : edges) {
+            if (nodeToSCC.count(e.from) && nodeToSCC.count(e.to) &&
+                nodeToSCC[e.from] == nodeToSCC[e.to]) {
+                if (edgeCount > 0) out << ",\n";
+                out << "    {\"from\": " << e.from << ", \"to\": " << e.to;
+                out << fixed << setprecision(2);
+                out << ", \"amount\": " << e.amount << ", \"currency\": \"" << e.currency << "\"}";
+                edgeCount++;
+                if (edgeCount >= 500) break;
+            }
+        }
+        out << "\n  ],\n";
+
+        // Node bank mapping for top SCC nodes
+        out << "  \"nodeBanks\": {\n";
+        int nbCount = 0;
+        for (const auto& p : nodeToSCC) {
+             int node = p.first;
+             int sccIdx = p.second;
+            if (nbCount > 0) out << ",\n";
+            // We need the bank info — search in edges
+            string bank = "Unknown";
+            for (const auto& e : edges) {
+                if (e.from == node) { bank = e.fromBank; break; }
+                if (e.to == node)   { bank = e.toBank;   break; }
+            }
+            out << "    \"" << node << "\": \"" << bank << "\"";
+            nbCount++;
+        }
+        out << "\n  }\n";
+
+        out << "}\n";
+        out.close();
+        cout << "  Exported dashboard data to JSON (" << topSCCs.size() << " top SCCs, " << edgeCount << " edges)\n";
+    }
 };

@@ -8,8 +8,8 @@
       "args": [],
       "stopAtEntry": false,
       "externalConsole": true,
-      "cwd": "c:/Users/LENOVO/OneDrive/Desktop/Graph-Theory/Inovatives/engine",
-      "program": "c:/Users/LENOVO/OneDrive/Desktop/Graph-Theory/Inovatives/engine/build/Debug/outDebug",
+      "cwd": "c:/Users/LENOVO/OneDrive/Desktop/Graph-Theory/Inovatives",
+      "program": "c:/Users/LENOVO/OneDrive/Desktop/Graph-Theory/Inovatives/build/Debug/outDebug",
       "MIMode": "gdb",
       "miDebuggerPath": "gdb",
       "setupCommands": [

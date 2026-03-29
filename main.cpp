@@ -138,5 +138,11 @@ int main() {
     scorer.printTopSuspicious(results, 10);
     scorer.evaluateAccuracy(results, nodeLabels, totalNodes);
 
+    
+    cout << "\n[5/5] Exporting dashboard data to JSON...\n";
+    int sizeDist[4] = { size1, size2to3, size4to7, size8plus };
+    scorer.exportToJSON(results, edges, nodeLabels, totalNodes,
+                        (int)edges.size(), (int)sccs.size(), elapsed, sizeDist);
+
     return 0;
 }

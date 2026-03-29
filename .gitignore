@@ -1,1 +1,12 @@
 data
+node_modules
+dist
+build
+*.log
+*.tmp
+.vscode
+.DS_Store
+.env
+.idea
+*.iml
+coverage
